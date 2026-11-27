@@ -36,7 +36,9 @@ fmt(x::AbstractFloat) = @sprintf("%.15g", x)
 fmt(::Nothing) = "N/A"
 
 function infpath(s::IOStream)
-    f, = match(r"<file (.+)>", s.name)
+    m = match(r"<file (.+)>", s.name)
+    isnothing(m) && error("Cannot determine file path of stream: $(s.name)")
+    f = m[1]::AbstractString
     first(splitext(f)) * ".inf"
 end
 
@@ -55,7 +57,7 @@ function loadinf(s::IOStream)
         if isnothing(m)
             strip(line) == "Any additional notes:" || (notes = notes * " " * strip(line))
         else
-            d, v = m
+            d, v = m[1]::AbstractString, m[2]::AbstractString
             @match d begin
                 "Data file name without suffix" => (meta[:filename] = String(v))
                 "Telescope used" => (meta[:telescope] = String(v))

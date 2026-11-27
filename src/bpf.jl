@@ -29,7 +29,7 @@ function loadbpf(s::IOStream)
         if startswith(line, "#")
             m = match(r"#\s+(.+?)\s+[=<>]\s+(.+)", line)
             isnothing(m) && continue
-            d, v = m
+            d, v = m[1]::AbstractString, m[2]::AbstractString
             v = strip(v)
             @match d begin
                 "Input file" => (meta[:filename] = String(v))
@@ -62,7 +62,7 @@ function loadbpf(s::IOStream)
             end
         else
             m = match(r"^\s*\d+\s+(\S+)", line)
-            isnothing(m) || push!(data, parse(Float64, m[1]))
+            isnothing(m) || push!(data, parse(Float64, m[1]::AbstractString))
         end
     end
     meta, data
