@@ -1,4 +1,44 @@
 using Match
+using Printf
+
+const INFKEYS = [
+    (:filename, "Data file name without suffix"),
+    (:telescope, "Telescope used"),
+    (:instrument, "Instrument used"),
+    (:object, "Object being observed"),
+    (:ra, "J2000 Right Ascension (hh:mm:ss.ssss)"),
+    (:dec, "J2000 Declination     (dd:mm:ss.ssss)"),
+    (:observer, "Data observed by"),
+    (:mjd, "Epoch of observation (MJD)"),
+    (:barycentered, "Barycentered?           (1 yes, 0 no)"),
+    (:nt, "Number of bins in the time series"),
+    (:dt, "Width of each time series bin (sec)"),
+    (:breaks, "Any breaks in the data? (1 yes, 0 no)"),
+    (:emband, "Type of observation (EM band)"),
+    (:beamdiam, "Beam diameter (arcsec)"),
+    (:dm, "Dispersion measure (cm-3 pc)"),
+    (:f₀, "Central freq of low channel (MHz)"),
+    (:Δf, "Total bandwidth (MHz)"),
+    (:nf, "Number of channels"),
+    (:δf, "Channel bandwidth (MHz)"),
+    (:photofilter, "Photometric filter used"),
+    (:fov, "Field-of-view diameter (arcsec)"),
+    (:E₀, "Central energy (kev)"),
+    (:ΔE, "Energy bandpass (kev)"),
+    (:λ₀, "Central wavelength (nm)"),
+    (:Δλ, "Bandpass (nm)"),
+    (:analyst, "Data analyzed by"),
+]
+
+fmt(x) = string(x)
+fmt(x::Bool) = string(Int(x))
+fmt(x::AbstractFloat) = @sprintf("%.15g", x)
+fmt(::Nothing) = "N/A"
+
+function infpath(s::IOStream)
+    f, = match(r"<file (.+)>", s.name)
+    first(splitext(f)) * ".inf"
+end
 
 function loadinf(f::AbstractString)
     open(f) do s
@@ -52,4 +92,30 @@ function loadinf(s::IOStream)
     meta[:onoffs] = onoffs
     meta[:notes] = strip(notes)
     meta
+end
+
+infline(s::IO, label, value) = println(s, " ", rpad(label, 39), "=  ", value)
+
+function saveinf(f::AbstractString, meta)
+    open(f, "w") do s
+        saveinf(s, meta)
+    end
+end
+
+function saveinf(s::IO, meta)
+    for (key, label) in INFKEYS
+        haskey(meta, key) || continue
+        value = meta[key]
+        infline(s, label, key == :mjd ? @sprintf("%.15f", value) : fmt(value))
+        if key == :breaks && value
+            for (i, (on, off)) in enumerate(meta[:onoffs])
+                infline(s, @sprintf("On/Off bin pair #%3d", i), rpad(string(on), 11) * ", " * string(off))
+            end
+        end
+    end
+    println(s, " Any additional notes:")
+    for note in split(get(meta, :notes, ""), '\n')
+        println(s, "    ", note)
+    end
+    nothing
 end

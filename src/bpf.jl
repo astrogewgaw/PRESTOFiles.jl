@@ -1,4 +1,5 @@
 using Match
+using Printf
 
 function numerals(s)
     ms = eachmatch(r"[+-]?(?:0|[1-9]\d*)(?:\.\d*)?(?:[eE][+\-]?\d+)?", s)
@@ -65,4 +66,58 @@ function loadbpf(s::IOStream)
         end
     end
     meta, data
+end
+
+const BPFKEYS = [
+    ("Input file", :filename),
+    ("Candidate", :candidate),
+    ("Telescope", :telescope),
+    ("Epoch_topo", :tepoch),
+    ("Epoch_bary", :bepoch),
+    ("T_sample", :dt),
+    ("Data Folded", :nsamp),
+    ("Data Avg", :datamean),
+    ("Data StdDev", :datastdv),
+    ("Profile Bins", :nbin),
+    ("Profile Avg", :profmean),
+    ("Profile StdDev", :profstdv),
+    ("Reduced chi-sqr", :redchisqr),
+    ("Prob(Noise)", :sigma),
+    ("Best DM", :dm),
+    ("P_topo (ms)", :ptopo),
+    ("P'_topo (s/s)", :pdtopo),
+    ("P''_topo (s/s^2)", :pddtopo),
+    ("P_bary (ms)", :pbary),
+    ("P'_bary (s/s)", :pdbary),
+    ("P''_bary (s/s^2)", :pddbary),
+    ("P_orb (s)", :porb),
+    ("asin(i)/c (s)", :asinibyc),
+    ("eccentricity", :eccentricity),
+    ("w (rad)", :w),
+    ("T_peri", :tperi),
+]
+
+function savebpf(f::AbstractString, meta, data)
+    open(f, "w") do s
+        savebpf(s, meta, data)
+    end
+end
+
+function savebpf(s::IO, meta, data::AbstractVector{<:Real})
+    for (label, key) in BPFKEYS
+        value = get(meta, key, nothing)
+        value = (key in (:tepoch, :bepoch) && !isnothing(value)) ? @sprintf("%.12f", value) : fmt(value)
+        if key == :sigma
+            println(s, "# ", rpad(label, 17), "<  0   (~", value, " sigma)")
+        else
+            err = get(meta, Symbol(key, :_err), nothing)
+            isnothing(err) || (value = rpad(value, 17) * " +/- " * fmt(err))
+            println(s, "# ", rpad(label, 17), "=  ", value)
+        end
+    end
+    println(s, "#"^54)
+    for (i, x) in enumerate(data)
+        @printf(s, "%4d  %.7g\n", i - 1, x)
+    end
+    nothing
 end
