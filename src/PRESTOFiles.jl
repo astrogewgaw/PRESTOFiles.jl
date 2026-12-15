@@ -1,5 +1,8 @@
 module PRESTOFiles
 
+using TimeDomainData: FoldEphemeris, FoldedCube, ObservationInfo, PulseProfile, TimeSeries, dm,
+    ephemeris, freqs, info, nbins, nsamples, sampletime, starttime
+
 export loadinf
 export loaddat
 export loadfft
@@ -16,5 +19,6 @@ include("dat.jl")
 include("fft.jl")
 include("bpf.jl")
 include("pfd.jl")
+include("timedomain.jl")
 
 end
