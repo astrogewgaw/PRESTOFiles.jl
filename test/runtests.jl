@@ -158,3 +158,9 @@ const DATA = joinpath(@__DIR__, "data")
         end
     end
 end
+
+using Aqua
+
+@testset "Aqua" begin
+    Aqua.test_all(PRESTOFiles)
+end
