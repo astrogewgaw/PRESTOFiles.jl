@@ -1,6 +1,6 @@
 module PRESTOFiles
 
-using TimeDomainData: FoldEphemeris, FoldedCube, ObservationInfo, PulseProfile, TimeSeries, dm,
+using TimeDomainRadioData: FoldEphemeris, FoldedCube, ObservationInfo, PulseProfile, TimeSeries, dm,
     ephemeris, freqs, info, nbins, nsamples, sampletime, starttime
 
 export loadinf

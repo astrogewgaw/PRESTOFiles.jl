@@ -1,4 +1,4 @@
-# Methods on TimeDomainData's containers.
+# Methods on TimeDomainRadioData's containers.
 
 # A header value with a typed counterpart is kept raw in `info.extras` as well.
 # On save the raw value is written back when it still agrees with the typed

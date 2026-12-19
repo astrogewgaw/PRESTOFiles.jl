@@ -1,6 +1,6 @@
 using PRESTOFiles
 using Test
-using TimeDomainData
+using TimeDomainRadioData
 
 const DATA = joinpath(@__DIR__, "data")
 
@@ -52,7 +52,7 @@ const DATA = joinpath(@__DIR__, "data")
         end
     end
 
-    @testset "TimeDomainData extension" begin
+    @testset "TimeDomainRadioData extension" begin
         mktempdir() do dir
             @testset "dat <-> TimeSeries" begin
                 src = joinpath(DATA, "test.dat")
