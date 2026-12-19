@@ -1,5 +1,3 @@
-using OrderedCollections
-
 const PFDHEADER = OrderedDict(
     :ndms => Int32,
     :nperiods => Int32,
@@ -31,9 +29,7 @@ const PFDHEADER = OrderedDict(
 )
 
 const PFDPOSITIONS = OrderedDict(
-    :topo => (:p, :pd, :pdd),
-    :bary => (:p, :pd, :pdd),
-    :fold => (:f, :fd, :fdd),
+    :topo => (:p, :pd, :pdd), :bary => (:p, :pd, :pdd), :fold => (:f, :fd, :fdd)
 )
 
 const PFDORBIT = (:p, :e, :x, :w, :t, :pd, :wd)
@@ -42,8 +38,8 @@ str(s) = String(read(s, read(s, Int32)))
 str(s, n) = rstrip(String(read(s, n)), Char(0))
 
 function loadpfd(f::AbstractString)
-    open(f) do s
-        loadpfd(s)
+    return open(f) do s
+        return loadpfd(s)
     end
 end
 
@@ -57,7 +53,7 @@ function loadpfd(s::IOStream)
         end
     end
     for (key, names) in pairs(PFDPOSITIONS)
-        pos = Dict{Symbol,Real}(:power => read(s, Float32), :sigma => read(s, Float32))
+        pos = Dict{Symbol, Real}(:power => read(s, Float32), :sigma => read(s, Float32))
         for name in names
             pos[name] = read(s, Float64)
         end
@@ -69,25 +65,28 @@ function loadpfd(s::IOStream)
     end
     data = read!(s, Array{Float64}(undef, (meta[:nbin], meta[:nsub], meta[:npart])))
     meta[:stats] = read!(s, Array{Float64}(undef, (7, meta[:nsub], meta[:npart])))
-    meta, data
+    return meta, data
 end
 
 function checksize(name, x, dims)
-    size(x) == dims || throw(DimensionMismatch("expected $name of size $dims, got $(size(x))"))
+    return size(x) == dims ||
+        throw(DimensionMismatch("expected $name of size $dims, got $(size(x))"))
 end
 
 function savepfd(f::AbstractString, meta, data)
-    open(f, "w") do s
-        savepfd(s, meta, data)
+    return open(f, "w") do s
+        return savepfd(s, meta, data)
     end
 end
 
-function savepfd(s::IO, meta, data::AbstractArray{<:Real,3})
+function savepfd(s::IO, meta, data::AbstractArray{<:Real, 3})
     for (key, typ) in pairs(PFDHEADER)
         value = meta[key]
         if (key == :ra) || (key == :dec)
             bytes = codeunits(value)
-            length(bytes) ≤ 16 || throw(ArgumentError("$key must be at most 16 bytes long, got $(length(bytes))"))
+            length(bytes) ≤ 16 || throw(
+                ArgumentError("$key must be at most 16 bytes long, got $(length(bytes))"),
+            )
             write(s, bytes, zeros(UInt8, 16 - length(bytes)))
         elseif typ == String
             write(s, Int32(ncodeunits(value)), value)
@@ -114,5 +113,5 @@ function savepfd(s::IO, meta, data::AbstractArray{<:Real,3})
     checksize("stats", meta[:stats], (7, nsub, npart))
     write(s, convert(Array{Float64}, data))
     write(s, convert(Array{Float64}, meta[:stats]))
-    nothing
+    return nothing
 end

@@ -1,15 +1,12 @@
-using Match
-using Printf
-
 function numerals(s)
     ms = eachmatch(r"[+-]?(?:0|[1-9]\d*)(?:\.\d*)?(?:[eE][+\-]?\d+)?", s)
     v = [parse(Float64, m.match) for m in ms]
-    isempty(v) ? nothing : (length(v) == 1 ? v[1] : v)
+    return isempty(v) ? nothing : (length(v) == 1 ? v[1] : v)
 end
 
 function numerals!(meta, key, s)
     v = numerals(s)
-    if v isa Vector
+    return if v isa Vector
         meta[key], meta[Symbol(key, :_err)] = v
     else
         meta[key] = v
@@ -17,8 +14,8 @@ function numerals!(meta, key, s)
 end
 
 function loadbpf(f::AbstractString)
-    open(f) do s
-        loadbpf(s)
+    return open(f) do s
+        return loadbpf(s)
     end
 end
 
@@ -65,7 +62,7 @@ function loadbpf(s::IOStream)
             isnothing(m) || push!(data, parse(Float64, m[1]::AbstractString))
         end
     end
-    meta, data
+    return meta, data
 end
 
 const BPFKEYS = [
@@ -98,15 +95,19 @@ const BPFKEYS = [
 ]
 
 function savebpf(f::AbstractString, meta, data)
-    open(f, "w") do s
-        savebpf(s, meta, data)
+    return open(f, "w") do s
+        return savebpf(s, meta, data)
     end
 end
 
 function savebpf(s::IO, meta, data::AbstractVector{<:Real})
     for (label, key) in BPFKEYS
         value = get(meta, key, nothing)
-        value = (key in (:tepoch, :bepoch) && !isnothing(value)) ? @sprintf("%.12f", value) : fmt(value)
+        value = if (key in (:tepoch, :bepoch) && !isnothing(value))
+            @sprintf("%.12f", value)
+        else
+            fmt(value)
+        end
         if key == :sigma
             println(s, "# ", rpad(label, 17), "<  0   (~", value, " sigma)")
         else
@@ -119,5 +120,5 @@ function savebpf(s::IO, meta, data::AbstractVector{<:Real})
     for (i, x) in enumerate(data)
         @printf(s, "%4d  %.7g\n", i - 1, x)
     end
-    nothing
+    return nothing
 end

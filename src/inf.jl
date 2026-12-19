@@ -1,6 +1,3 @@
-using Match
-using Printf
-
 const INFKEYS = [
     (:filename, "Data file name without suffix"),
     (:telescope, "Telescope used"),
@@ -39,12 +36,12 @@ function infpath(s::IOStream)
     m = match(r"<file (.+)>", s.name)
     isnothing(m) && error("Cannot determine file path of stream: $(s.name)")
     f = m[1]::AbstractString
-    first(splitext(f)) * ".inf"
+    return first(splitext(f)) * ".inf"
 end
 
 function loadinf(f::AbstractString)
-    open(f) do s
-        loadinf(s)
+    return open(f) do s
+        return loadinf(s)
     end
 end
 
@@ -67,12 +64,16 @@ function loadinf(s::IOStream)
                 "J2000 Declination     (dd:mm:ss.ssss)" => (meta[:dec] = String(v))
                 "Data observed by" => (meta[:observer] = String(v))
                 "Epoch of observation (MJD)" => (meta[:mjd] = parse(Float64, v))
-                "Barycentered?           (1=yes, 0=no)" => (meta[:barycentered] = Bool(parse(Int64, v) != 0))
-                "Barycentered?           (1 yes, 0 no)" => (meta[:barycentered] = Bool(parse(Int64, v) != 0))
+                "Barycentered?           (1=yes, 0=no)" =>
+                    (meta[:barycentered] = Bool(parse(Int64, v) != 0))
+                "Barycentered?           (1 yes, 0 no)" =>
+                    (meta[:barycentered] = Bool(parse(Int64, v) != 0))
                 "Number of bins in the time series" => (meta[:nt] = parse(Int64, v))
                 "Width of each time series bin (sec)" => (meta[:dt] = parse(Float64, v))
-                "Any breaks in the data? (1=yes, 0=no)" => (meta[:breaks] = Bool(parse(Int64, v) != 0))
-                "Any breaks in the data? (1 yes, 0 no)" => (meta[:breaks] = Bool(parse(Int64, v) != 0))
+                "Any breaks in the data? (1=yes, 0=no)" =>
+                    (meta[:breaks] = Bool(parse(Int64, v) != 0))
+                "Any breaks in the data? (1 yes, 0 no)" =>
+                    (meta[:breaks] = Bool(parse(Int64, v) != 0))
                 "Type of observation (EM band)" => (meta[:emband] = String(v))
                 "Beam diameter (arcsec)" => (meta[:beamdiam] = parse(Float64, v))
                 "Dispersion measure (cm-3 pc)" => (meta[:dm] = parse(Float64, v))
@@ -93,14 +94,14 @@ function loadinf(s::IOStream)
     end
     meta[:onoffs] = onoffs
     meta[:notes] = strip(notes)
-    meta
+    return meta
 end
 
 infline(s::IO, label, value) = println(s, " ", rpad(label, 39), "=  ", value)
 
 function saveinf(f::AbstractString, meta)
-    open(f, "w") do s
-        saveinf(s, meta)
+    return open(f, "w") do s
+        return saveinf(s, meta)
     end
 end
 
@@ -111,7 +112,11 @@ function saveinf(s::IO, meta)
         infline(s, label, key == :mjd ? @sprintf("%.15f", value) : fmt(value))
         if key == :breaks && value
             for (i, (on, off)) in enumerate(meta[:onoffs])
-                infline(s, @sprintf("On/Off bin pair #%3d", i), rpad(string(on), 11) * ", " * string(off))
+                infline(
+                    s,
+                    @sprintf("On/Off bin pair #%3d", i),
+                    rpad(string(on), 11) * ", " * string(off),
+                )
             end
         end
     end
@@ -119,5 +124,5 @@ function saveinf(s::IO, meta)
     for note in split(get(meta, :notes, ""), '\n')
         println(s, "    ", note)
     end
-    nothing
+    return nothing
 end
