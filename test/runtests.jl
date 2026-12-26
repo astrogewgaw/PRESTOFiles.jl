@@ -3,54 +3,210 @@ using PRESTOFiles
 using Test
 using TimeDomainRadioData
 
-const DATA = joinpath(@__DIR__, "data")
+include("common.jl")
+
+i64(x) = Int64(x)
+
+# The records of PRESTO files, in the Python priwo's keys.
+function infrecord(meta)
+    r = Dict{String, Any}("filename" => meta[:filename], "telescope" => meta[:telescope])
+    if meta[:telescope] != PRESTOFiles.FAKE
+        for k in (:instrument, :object, :ra, :dec, :observer)
+            r[String(k)] = meta[k]
+        end
+        r["mjdi"], r["mjdf"], r["barycentered"] = meta[:mjdi], meta[:mjdf], meta[:barycentered]
+    end
+    r["nsamples"], r["samptime"] = meta[:nt], meta[:dt]
+    if haskey(meta, :emband)
+        band = r["emband"] = meta[:emband]
+        names = if band == "Radio"
+            (:beamdiam => "beamdiam", :dm => "dm", :f₀ => "cfreq", :Δf => "bw", :nf => "nchannels", :δf => "chanwidth")
+        elseif band ∈ ("X-ray", "Gamma")
+            (:fov => "fov", :E₀ => "cE", :ΔE => "bpE")
+        else
+            (:photofilter => "filter", :fov => "fov", :λ₀ => "cwaveln", :Δλ => "bandpass")
+        end
+        for (k, name) in names
+            r[name] = meta[k]
+        end
+    end
+    r["analyst"] = meta[:analyst]
+    r["onoffs"] = [collect(p) for p in meta[:onoffs]]
+    r["notes"], r["legacy_labels"], r["crlf"] = meta[:notes], meta[:legacy_labels], meta[:crlf]
+    return r
+end
+
+position(p, names) = Dict(
+    "power" => Float64(p[:power]),
+    (String(n) => p[n] for n in names)...,
+)
+
+function pfdrecord(meta, data)
+    r = Dict{String, Any}()
+    names = (
+        :ndms => "ndms", :nperiods => "nperiods", :npdots => "npdots", :nsub => "nsub",
+        :npart => "npart", :nbin => "nbins", :nchan => "nchan", :pstep => "pstep",
+        :pdstep => "pdstep", :dmstep => "dmstep", :ndmfact => "ndmfact", :npfact => "npfact",
+        :filename => "filename", :candname => "candname", :telescope => "telescope",
+        :pgdev => "pgdev", :ra => "ra", :dec => "dec", :dt => "tsamp", :T₀ => "startT",
+        :Tₙ => "endT", :tepoch => "tepoch", :bepoch => "bepoch", :vavg => "avgvoverc",
+        :f₀ => "lofreq", :df => "chanwid", :bestdm => "bestdm",
+    )
+    for (k, name) in names
+        v = meta[k]
+        r[name] = v isa Integer ? i64(v) : v
+    end
+    r["topo"] = position(meta[:topo], (:p, :pd, :pdd))
+    r["bary"] = position(meta[:bary], (:p, :pd, :pdd))
+    r["fold"] = position(meta[:fold], (:f, :fd, :fdd))
+    r["orbital"] = Dict(String(k) => v for (k, v) in meta[:orb])
+    for k in (:dms, :periods, :pdots)
+        r[String(k)] = describe(meta[k], (length(meta[k]),))
+    end
+    nbin, nsub, npart = size(data)
+    r["profs"] = describe(vec(data), (npart, nsub, nbin))
+    r["stats"] = describe(vec(meta[:stats]), (npart, nsub, 7))
+    r["endian"] = String(meta[:endian])
+    return r
+end
+
+function record(path)
+    ext = splitext(path)[2]
+    if ext == ".inf"
+        return infrecord(loadinf(path))
+    elseif ext == ".dat"
+        meta, data = loaddat(path)
+        return Dict("nsamples" => meta[:nt], "data" => describe(data, (length(data),)))
+    elseif ext == ".fft"
+        meta, data = loadfft(path)
+        return Dict("nsamples" => meta[:nt], "data" => describe(data, (length(data),)))
+    elseif ext == ".pfd"
+        return pfdrecord(loadpfd(path)...)
+    else
+        meta, data = loadbpf(path)
+        header = [Any[k, string(sep), v] for (k, sep, v) in meta[:header]]
+        return Dict(
+            "header" => header, "crlf" => meta[:crlf], "profile" => describe(data, (length(data),)),
+        )
+    end
+end
+
+function rewrite(path, out)
+    ext = splitext(path)[2]
+    return if ext == ".inf"
+        saveinf(out, loadinf(path))
+    elseif ext == ".dat"
+        savedat(out, loaddat(path)...)
+    elseif ext == ".fft"
+        savefft(out, loadfft(path)...)
+    elseif ext == ".pfd"
+        savepfd(out, loadpfd(path)...)
+    else
+        savebpf(out, loadbpf(path)...)
+    end
+end
+
+crlf(text) = replace(text, "\n" => "\r\n")
 
 @testset "PRESTOFiles.jl" begin
+    formats = ("presto.inf", "presto.dat", "presto.fft", "presto.pfd", "presto.bestprof")
+    @testset "Conformance: $name" for name in datafiles(formats)
+        ok, identical = conforms(name, record, rewrite)
+        @test ok
+        @test identical
+    end
+
     mktempdir() do dir
         @testset "inf" begin
-            for name in ["test", "test_radio", "test_radio_breaks", "test_xray"]
-                meta = loadinf(joinpath(DATA, "$name.inf"))
-                out = joinpath(dir, "$name.inf")
-                saveinf(out, meta)
-                @test loadinf(out) == meta
-            end
+            meta = loadinf(datafile("test.inf"))
+            @test meta[:mjd] == meta[:mjdi] + meta[:mjdf]
+            @test isempty(meta[:onoffs]) && !meta[:breaks]
+            @test loadinf(datafile("test_radio_breaks.inf"))[:onoffs] == [(0, 14), (15, 15)]
+            @test loadinf(datafile("test_xray.inf"))[:legacy_labels]
+
+            meta[:dm] = 10.5
+            meta[:onoffs] = [(0, 99), (200, 299)]
+            out = joinpath(dir, "edited.inf")
+            saveinf(out, meta)
+            text = read(out, String)
+            @test occursin(" Dispersion measure (cm-3 pc)           =  10.5\n", text)
+            @test occursin(" Any breaks in the data? (1 yes, 0 no)  =  1\n", text)
+            @test occursin(" On/Off bin pair #  2                   =  200        , 299        \n", text)
+            @test loadinf(out)[:onoffs] == meta[:onoffs]
+
+            # CRLF line endings are kept.
+            write(joinpath(dir, "crlf.inf"), crlf(read(datafile("test.inf"), String)))
+            m = loadinf(joinpath(dir, "crlf.inf"))
+            @test m[:crlf]
+            saveinf(joinpath(dir, "again.inf"), m)
+            @test read(joinpath(dir, "again.inf")) == read(joinpath(dir, "crlf.inf"))
+
+            # An unknown label is an error, not an on/off pair.
+            bad = replace(read(datafile("test.inf"), String), "Data observed by" => "Data observed at")
+            write(joinpath(dir, "bad.inf"), bad)
+            @test_throws ArgumentError loadinf(joinpath(dir, "bad.inf"))
         end
 
-        @testset "dat" begin
-            meta, data = loaddat(joinpath(DATA, "test.dat"))
-            @test length(data) == meta[:nt]
-            out = joinpath(dir, "test.dat")
-            savedat(out, meta, data)
-            @test read(out) == read(joinpath(DATA, "test.dat"))
-            @test loaddat(out) == (meta, data)
+        @testset "dat and fft" begin
+            meta, data = loaddat(datafile("test.dat"))
+            out = joinpath(dir, "short.dat")
             @test_throws DimensionMismatch savedat(out, meta, data[1:(end - 1)])
+            @test !isfile(out) && !isfile(joinpath(dir, "short.inf"))
+            meta, data = loadfft(datafile("test.fft"))
+            out = joinpath(dir, "short.fft")
+            @test_throws DimensionMismatch savefft(out, meta, data[1:10])
+            @test !isfile(out)
         end
 
-        @testset "fft" begin
-            meta, data = loadfft(joinpath(DATA, "test.fft"))
-            @test length(data) == meta[:nt] ÷ 2
-            out = joinpath(dir, "test.fft")
-            savefft(out, meta, data)
-            @test read(out) == read(joinpath(DATA, "test.fft"))
-            @test loadfft(out) == (meta, data)
-        end
-
-        @testset "bpf" begin
-            meta, data = loadbpf(joinpath(DATA, "test.bestprof"))
-            @test length(data) == meta[:nbin]
-            out = joinpath(dir, "test.bestprof")
+        @testset "bestprof" begin
+            meta, data = loadbpf(datafile("test.bestprof"))
+            @test meta[:telescope] == "GMRT"
+            @test meta[:ptopo] == 5.85347537656615
+            @test meta[:ptopo_err] == 5.16e-8
+            meta[:telescope] = "Parkes"
+            out = joinpath(dir, "edited.bestprof")
             savebpf(out, meta, data)
-            @test isequal(loadbpf(out), (meta, data))
-            @test readlines(out) ==
-                rstrip.(readlines(joinpath(DATA, "test.bestprof")))
+            @test read(out, String) ==
+                replace(read(datafile("test.bestprof"), String), "GMRT\n" => "Parkes\n"; count = 1)
+
+            write(joinpath(dir, "crlf.bestprof"), crlf(read(datafile("test.bestprof"), String)))
+            m, d = loadbpf(joinpath(dir, "crlf.bestprof"))
+            @test m[:crlf]
+            savebpf(joinpath(dir, "again.bestprof"), m, d)
+            @test read(joinpath(dir, "again.bestprof")) == read(joinpath(dir, "crlf.bestprof"))
         end
 
         @testset "pfd" begin
-            meta, data = loadpfd(joinpath(DATA, "test.pfd"))
+            meta, data = loadpfd(datafile("test.pfd"))
             @test size(data) == (meta[:nbin], meta[:nsub], meta[:npart])
-            out = joinpath(dir, "test.pfd")
-            savepfd(out, meta, data)
-            @test read(out) == read(joinpath(DATA, "test.pfd"))
+            @test meta[:endian] == :little
+
+            # Big-endian files.
+            big = copy(meta)
+            big[:endian] = :big
+            savepfd(joinpath(dir, "big.pfd"), big, data)
+            m, d = loadpfd(joinpath(dir, "big.pfd"))
+            @test m[:endian] == :big && d == data && m[:ra] == meta[:ra]
+
+            # Older files, without a position.
+            old = copy(meta)
+            old[:ra] = old[:dec] = "Unknown"
+            savepfd(joinpath(dir, "old.pfd"), old, data)
+            @test filesize(joinpath(dir, "old.pfd")) == filesize(datafile("test.pfd")) - 32
+            m, d = loadpfd(joinpath(dir, "old.pfd"))
+            @test m[:ra] == "Unknown" && m[:dt] == meta[:dt] && d == data
+            @test isequal(m[:stats], meta[:stats])
+
+            # Invalid input, truncated and padded files.
+            bad = copy(meta)
+            bad[:ra] = "16h46m18s"
+            @test_throws ArgumentError savepfd(joinpath(dir, "bad.pfd"), bad, data)
+            @test !isfile(joinpath(dir, "bad.pfd"))
+            bytes = read(datafile("test.pfd"))
+            write(joinpath(dir, "short.pfd"), bytes[1:(end - 8)])
+            @test_throws EOFError loadpfd(joinpath(dir, "short.pfd"))
+            write(joinpath(dir, "long.pfd"), vcat(bytes, zeros(UInt8, 8)))
+            @test_throws ArgumentError loadpfd(joinpath(dir, "long.pfd"))
         end
     end
 

@@ -21,7 +21,8 @@ function deg2sexa(v::Real, scale::Real)
     return @sprintf("%s%02d:%02d:%07.4f", v < 0 ? "-" : "", d, m, s)
 end
 
-parseangle(meta, key, scale) = haskey(meta, key) ? sexa2deg(meta[key], scale) : NaN
+parseangle(meta, key, scale) =
+    haskey(meta, key) && meta[key] != UNKNOWN ? sexa2deg(meta[key], scale) : NaN
 
 function angle(i::ObservationInfo, key, deg, scale)
     isnan(deg) && return nothing
@@ -36,8 +37,9 @@ end
 function setangles!(meta, i::ObservationInfo)
     delete!(meta, :ra)
     delete!(meta, :dec)
-    (ra = angle(i, :ra, i.ra, 15)) === nothing || (meta[:ra] = ra)
-    (dec = angle(i, :dec, i.dec, 1)) === nothing || (meta[:dec] = dec)
+    # PRESTO writes "Unknown" for a position it does not have.
+    meta[:ra] = something(angle(i, :ra, i.ra, 15), UNKNOWN)
+    meta[:dec] = something(angle(i, :dec, i.dec, 1), UNKNOWN)
     return meta
 end
 

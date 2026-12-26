@@ -39,7 +39,7 @@ in the Julia REPL.
 ```julia
 using PRESTOFiles
 
-meta = loadinf("obs.inf")                # a Dict of the header's fields
+meta = loadinf("obs.inf")                # an OrderedDict of the header's fields
 meta, data = loaddat("obs.dat")          # reads obs.inf too
 meta, data = loadfft("obs.fft")          # nt ÷ 2 frequency bins
 meta, data = loadbpf("obs.bestprof")     # the profile, and the header of the fold
@@ -48,7 +48,11 @@ meta, data = loadpfd("obs.pfd")          # an nbin × nsub × npart cube
 savedat("copy.dat", meta, data)          # writes copy.inf too
 ```
 
-Every `save*` function takes the `meta, data` that its `load*` function returns, and writes a file that loads back to the same values. `.dat` and `.fft` files are written alongside their `.inf` headers, as `PRESTO` expects.
+Every `save*` function takes the `meta, data` that its `load*` function returns. Saving what was loaded writes the same file, byte for byte: `meta` keeps what is needed for that, such as the verbatim `.inf` notes and `.bestprof` entries, the line endings (`:crlf`), and the byte order and raw position of a `.pfd` file (`:endian`, `:ra_raw`, `:dec_raw`). Only the values you change are reformatted, as `PRESTO` formats them. Byte-swapped `.pfd` files, and older ones without a position, load too. `.dat` and `.fft` files are written alongside their `.inf` headers, as `PRESTO` expects. Every size is checked before anything is written, and files are written atomically.
+
+## Testing
+
+The test files, and the values every implementation must read from them, are shared with the [**Python**][priwo], C++ and Rust `priwo`. The tests read them from a checkout of `priwo` next to this one (`../../py/priwo/tests/data`), or from wherever `PRIWO_TEST_DATA` points.
 
 ## TimeDomainRadioData
 
@@ -86,3 +90,4 @@ Fields that the containers do not hold are kept in their `info`, so they survive
 [blue_badge]: https://img.shields.io/badge/code%20style-blue-4495d1.svg?style=for-the-badge
 [runic]: https://github.com/fredrikekre/Runic.jl
 [runic_badge]: https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black?style=for-the-badge
+[priwo]: https://github.com/astrogewgaw/priwo

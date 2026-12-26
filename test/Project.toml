@@ -1,4 +1,6 @@
 [deps]
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 PRESTOFiles = "4285aae6-9ae9-4b73-9dab-c7504b40e73a"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
