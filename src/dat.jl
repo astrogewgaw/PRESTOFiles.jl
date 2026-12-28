@@ -34,9 +34,12 @@ before either is written, and each is written atomically.
 function savedat(f::AbstractString, meta, data::AbstractVector{<:Real})
     samples = checkdat(meta, data)
     text = inftext(meta)
-    atomically(s -> write(s, samples), f)
-    atomically(s -> write(s, text), infpath(f))
-    return nothing
+    return atomically(f) do s
+        write(s, samples)
+        # Before the .inf file is replaced, so that a full disk changes neither.
+        flush(s)
+        atomically(io -> write(io, text), infpath(f))
+    end
 end
 
 function savedat(s::IOStream, meta, data::AbstractVector{<:Real})

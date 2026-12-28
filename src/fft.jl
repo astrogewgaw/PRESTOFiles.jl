@@ -37,9 +37,12 @@ checked before either is written, and each is written atomically.
 function savefft(f::AbstractString, meta, data::AbstractVector{<:Number})
     floats = checkfft(meta, data)
     text = inftext(meta)
-    atomically(s -> write(s, floats), f)
-    atomically(s -> write(s, text), infpath(f))
-    return nothing
+    return atomically(f) do s
+        write(s, floats)
+        # Before the .inf file is replaced, so that a full disk changes neither.
+        flush(s)
+        atomically(io -> write(io, text), infpath(f))
+    end
 end
 
 function savefft(s::IOStream, meta, data::AbstractVector{<:Number})

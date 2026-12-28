@@ -17,6 +17,24 @@ function numerals!(meta, key, s)
     end
 end
 
+# An epoch, also as an integer day and a fraction, which keep all its digits.
+function epoch!(meta, key, s)
+    numerals!(meta, key, s)
+    m = match(r"^(\d+)(\.\d*)?$", s)
+    m === nothing && return meta
+    meta[Symbol(key, :i)] = parse(Int64, m[1])
+    meta[Symbol(key, :f)] = parse(Float64, "0" * something(m[2], ".0"))
+    return meta
+end
+
+# The significance in "0   (~12.3 sigma)"; nothing if there is none.
+function sigma(s)
+    m = match(r"~\s*([^\s)]+)", s)
+    m === nothing || return tryparse(Float64, m[1])
+    v = numerals(s)
+    return v === nothing ? nothing : last(v)
+end
+
 # The typed keys and values of one header entry. Unknown entries have none.
 function typedvalues(label, value)
     meta = Dict{Symbol, Any}()
@@ -25,8 +43,8 @@ function typedvalues(label, value)
         "Input file" => (meta[:filename] = v)
         "Candidate" => (meta[:candidate] = v)
         "Telescope" => (meta[:telescope] = v)
-        "Epoch_topo" => numerals!(meta, :tepoch, v)
-        "Epoch_bary" => numerals!(meta, :bepoch, v)
+        "Epoch_topo" => epoch!(meta, :tepoch, v)
+        "Epoch_bary" => epoch!(meta, :bepoch, v)
         "T_sample" => numerals!(meta, :dt, v)
         "Data Folded" => (meta[:nsamp] = v == "N/A" ? nothing : parse(Int64, v))
         "Data Avg" => numerals!(meta, :datamean, v)
@@ -35,7 +53,7 @@ function typedvalues(label, value)
         "Profile Avg" => numerals!(meta, :profmean, v)
         "Profile StdDev" => numerals!(meta, :profstdv, v)
         "Reduced chi-sqr" => numerals!(meta, :redchisqr, v)
-        "Prob(Noise)" => (meta[:sigma] = last(numerals(v)))
+        "Prob(Noise)" => (meta[:sigma] = sigma(v))
         "Best DM" => numerals!(meta, :dm, v)
         "P_topo (ms)" => numerals!(meta, :ptopo, v)
         "P'_topo (s/s)" => numerals!(meta, :pdtopo, v)
@@ -62,7 +80,9 @@ const KEYWIDTH = 17
 Load a PRESTO `.bestprof` file: an `OrderedDict` of its header, and the
 profile. `meta[:header]` holds the header entries verbatim, as
 `(key, sep, value)` tuples; the other keys (`:ptopo`, `:ptopo_err`, `:dm`, …)
-are parsed from them. `meta[:crlf]` records the line endings.
+are parsed from them. The epochs are also given as an integer day and a
+fraction (`:tepochi` and `:tepochf`, `:bepochi` and `:bepochf`). `meta[:crlf]`
+records the line endings. The profile must have as many bins as the header says.
 """
 function loadbpf(f::AbstractString)
     return open(f) do s
@@ -113,7 +133,15 @@ function loadbpf(s::IO)
     end
     meta[:header] = header
     meta[:crlf] = crlf
+    checkprofile(meta, data)
     return meta, data
+end
+
+# The number of bins in the header, if it is there, must be that of the profile.
+function checkprofile(meta, data)
+    nbin = something(get(meta, :nbin, nothing), length(data))
+    return length(data) == nbin ||
+        throw(DimensionMismatch("expected $nbin profile bins, got $(length(data))"))
 end
 
 const BPFKEYS = [
@@ -149,7 +177,7 @@ const BPFKEYS = [
 function bpfentry(meta, label, key)
     value = get(meta, key, nothing)
     value = if key in (:tepoch, :bepoch) && !isnothing(value)
-        @sprintf("%.12f", value)
+        formatmjd(epoch(meta, key)..., 12)
     else
         fmt(value)
     end
@@ -181,6 +209,7 @@ function bpfheader(meta)
 end
 
 function bpftext(meta, data)
+    checkprofile(meta, data)
     s = IOBuffer()
     for (label, sep, value) in bpfheader(meta)
         print(s, "# ", rpad(label, KEYWIDTH), sep, "  ", value, "\n")

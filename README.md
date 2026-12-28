@@ -48,7 +48,7 @@ meta, data = loadpfd("obs.pfd")          # an nbin × nsub × npart cube
 savedat("copy.dat", meta, data)          # writes copy.inf too
 ```
 
-Every `save*` function takes the `meta, data` that its `load*` function returns. Saving what was loaded writes the same file, byte for byte: `meta` keeps what is needed for that, such as the verbatim `.inf` notes and `.bestprof` entries, the line endings (`:crlf`), and the byte order and raw position of a `.pfd` file (`:endian`, `:ra_raw`, `:dec_raw`). Only the values you change are reformatted, as `PRESTO` formats them. Byte-swapped `.pfd` files, and older ones without a position, load too. `.dat` and `.fft` files are written alongside their `.inf` headers, as `PRESTO` expects. Every size is checked before anything is written, and files are written atomically.
+Every `save*` function takes the `meta, data` that its `load*` function returns. Saving what was loaded writes the same file, byte for byte: `meta` keeps what is needed for that, such as the verbatim `.inf` notes and `.bestprof` entries, the line endings (`:crlf`), and the byte order and raw position of a `.pfd` file (`:endian`, `:ra_raw`, `:dec_raw`). Only the values you change are reformatted, as `PRESTO` formats them. Byte-swapped `.pfd` files, and older ones without a position, load too. `.dat` and `.fft` files are written alongside their `.inf` headers, as `PRESTO` expects. Epochs are also given as an integer day and a fraction (`:mjdi` and `:mjdf` in an `.inf` file, `:tepochi` and `:tepochf` in a `.bestprof` file), which keep all their digits. Mixed line endings, and empty or differently padded `.inf` values, are not kept. Every size is checked before anything is written, and files are written atomically.
 
 ## Testing
 

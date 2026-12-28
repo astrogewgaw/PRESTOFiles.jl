@@ -21,15 +21,31 @@ end
 infpath(f::AbstractString) = first(splitext(f)) * ".inf"
 
 # Write the file at `path` with `f(io)`, atomically: to a temporary file next
-# to it, renamed over `path` once complete. On any error, nothing is left.
+# to it, renamed over `path` once complete. On any error, nothing is left. A
+# link is followed, and an existing file must be writable, and keeps its mode.
 function atomically(f, path::AbstractString)
-    tmp, io = mktemp(dirname(abspath(path)))
+    if ispath(path) && !isfile(path)
+        # A device or a pipe cannot be replaced. A directory is an error.
+        open(f, path, "w")
+        return nothing
+    end
+    exists = isfile(path)
+    # A rename would replace even a file that may not be written.
+    exists && close(open(path, "r+"))
+    target = path
+    for _ in 1:40  # As in Linux; ends a loop of links.
+        islink(target) || break
+        target = joinpath(dirname(target), readlink(target))
+    end
+    tmp = tempname(dirname(abspath(target)); cleanup = false)
     try
-        f(io)
-        close(io)
-        mv(tmp, path; force = true)
+        open(tmp, "w") do io
+            exists && chmod(tmp, filemode(path) & 0o7777)
+            f(io)
+        end
+        # Not `mv`, which first deletes what is there, even a directory.
+        Base.Filesystem.rename(tmp, target)
     catch
-        close(io)
         rm(tmp; force = true)
         rethrow()
     end
@@ -179,19 +195,32 @@ function loadinf(s::IO)
     return meta
 end
 
-# The epoch to write: from :mjdi and :mjdf, unless :mjd has been changed.
-function epoch(meta)
-    if haskey(meta, :mjdi) && haskey(meta, :mjdf)
-        i, f = meta[:mjdi], meta[:mjdf]
-        (!haskey(meta, :mjd) || meta[:mjd] == i + f) && return Int64(i), Float64(f)
+# An MJD with `decimals` digits after the point, rounding the fraction and
+# carrying into the day if needed.
+function formatmjd(day, frac, decimals)
+    0 ≤ frac < 1 || throw(ArgumentError("the fraction of an MJD must be in [0, 1), got $frac"))
+    f = @sprintf("%.*f", decimals, frac)
+    return string(day + (f[1] == '1')) * f[2:end]
+end
+
+# The epoch to write under `key`: from its day and fraction (e.g. :mjdi and
+# :mjdf), unless their sum (:mjd) has been changed.
+function epoch(meta, key = :mjd)
+    ikey, fkey = Symbol(key, :i), Symbol(key, :f)
+    if get(meta, ikey, nothing) !== nothing && get(meta, fkey, nothing) !== nothing
+        i, f = meta[ikey], meta[fkey]
+        (!haskey(meta, key) || meta[key] == i + f) && return Int64(i), Float64(f)
     end
-    mjd = Float64(meta[:mjd])
+    mjd = Float64(meta[key])
     return floor(Int64, mjd), mjd - floor(mjd)
 end
 
 function inftext(meta)
     s = IOBuffer()
-    line(label, value) = print(s, " ", rpad(label, 39), "=  ", value, "\n")
+    function line(label, value)
+        any(in("\r\n"), value) && throw(ArgumentError("`$label` has a line break"))
+        return print(s, " ", rpad(label, 39), "=  ", value, "\n")
+    end
     legacy = get(meta, :legacy_labels, false)
     yn = legacy ? "(1=yes, 0=no)" : "(1 yes, 0 no)"
     mhz = legacy ? "Mhz" : "MHz"
@@ -207,10 +236,7 @@ function inftext(meta)
         line("J2000 Right Ascension (hh:mm:ss.ssss)", str(:ra))
         line("J2000 Declination     (dd:mm:ss.ssss)", str(:dec))
         line("Data observed by", str(:observer))
-        # PRESTO prints the fraction with "%.15f", and keeps what follows the point.
-        i, f = epoch(meta)
-        frac = @sprintf("%.15f", f)
-        line("Epoch of observation (MJD)", string(i) * frac[findfirst('.', frac):end])
+        line("Epoch of observation (MJD)", formatmjd(epoch(meta)..., 15))
         line("Barycentered?           " * yn, fmt(Bool(get(meta, :barycentered, false))))
     end
     line("Number of bins in the time series", rpad(string(meta[:nt]), 11))

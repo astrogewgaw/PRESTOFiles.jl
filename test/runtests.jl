@@ -210,6 +210,57 @@ crlf(text) = replace(text, "\n" => "\r\n")
         end
     end
 
+    @testset "Values that would be misread" begin
+        mktempdir() do dir
+            out = joinpath(dir, "out.inf")
+            meta = loadinf(datafile("test.inf"))
+            delete!(meta, :mjd)
+            for frac in (1.25, -0.25)
+                @test_throws ArgumentError saveinf(out, merge(meta, Dict(:mjdf => frac)))
+            end
+            @test_throws ArgumentError saveinf(out, merge(meta, Dict(:object => "a\nb")))
+            @test !ispath(out)
+            # Rounding up carries into the day.
+            saveinf(out, merge(meta, Dict(:mjdi => 55000, :mjdf => prevfloat(1.0))))
+            back = loadinf(out)
+            @test (back[:mjdi], back[:mjdf]) == (55001, 0.0)
+
+            src, out = datafile("test.bestprof"), joinpath(dir, "out.bestprof")
+            meta, data = loadbpf(src)
+            @test_throws DimensionMismatch savebpf(out, meta, data[1:(end - 1)])
+            write(out, join(readlines(src; keep = true)[1:(end - 1)]))
+            @test_throws DimensionMismatch loadbpf(out)
+
+            # Epochs keep all their digits when another value of theirs changes.
+            @test meta[:tepoch] == meta[:tepochi] + meta[:tepochf]
+            meta[:tepochf] = 0.123456789012
+            meta[:tepoch] = meta[:tepochi] + meta[:tepochf]
+            savebpf(out, meta, data)
+            @test loadbpf(out)[1][:tepochf] == 0.123456789012
+            meta[:tepoch] = 60000.5  # Changed alone, it wins.
+            savebpf(out, meta, data)
+            @test loadbpf(out)[1][:tepochi] == 60000
+
+            @test PRESTOFiles.sigma("0   (~12.3 sigma)") == 12.3
+            @test PRESTOFiles.sigma("0   (~inf sigma)") == Inf
+            @test PRESTOFiles.sigma("N/A") === nothing
+        end
+    end
+
+    @testset "A failed .inf file leaves the data alone" begin
+        ispath("/dev/full") && mktempdir() do dir
+            for (ext, load, save) in ((".dat", loaddat, savedat), (".fft", loadfft, savefft))
+                out = joinpath(dir, "x" * ext)
+                write(out, "keep")
+                islink(joinpath(dir, "x.inf")) || symlink("/dev/full", joinpath(dir, "x.inf"))
+                @test_throws SystemError save(out, load(datafile("test" * ext))...)
+                @test read(out, String) == "keep"
+                rm(out)
+                @test readdir(dir) == ["x.inf"]
+            end
+        end
+    end
+
     @testset "TimeDomainRadioData extension" begin
         mktempdir() do dir
             @testset "dat <-> TimeSeries" begin
@@ -328,6 +379,37 @@ crlf(text) = replace(text, "\n" => "\r\n")
                 back = loadbpf(PulseProfile, joinpath(dir, "new.bestprof"))
                 @test parent(back) ≈ parent(new) rtol = 1.0e-6
                 @test period(back) ≈ 0.5
+            end
+        end
+    end
+
+    @testset "Saving over files, links, directories and pipes" begin
+        mktempdir() do dir
+            save(f) = saveinf(f, loadinf(datafile("test.inf")))
+            out = joinpath(dir, "out.inf")
+            save(out)
+            write(joinpath(dir, "plain"), "")
+            @test filemode(out) == filemode(joinpath(dir, "plain"))
+            @test_throws Exception save(mkdir(joinpath(dir, "sub")))
+            @test isdir(joinpath(dir, "sub"))
+            if !Sys.iswindows()
+                chmod(out, 0o640)
+                save(out)
+                @test filemode(out) & 0o777 == 0o640
+                link = joinpath(dir, "link.inf")
+                symlink(basename(out), link)
+                save(link)
+                @test islink(link) && read(link) == read(out)
+                locked = joinpath(dir, "locked.inf")
+                write(locked, "keep")
+                chmod(locked, 0o444)
+                # Root may write to read-only files.
+                if !success(`test -w $locked`)
+                    @test_throws SystemError save(locked)
+                    @test read(locked, String) == "keep"
+                end
+                save("/dev/null")
+                @test !isfile("/dev/null")
             end
         end
     end
